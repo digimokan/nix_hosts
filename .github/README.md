@@ -8,7 +8,7 @@ NixOS configuration to set up various hosts.
 ## Table Of Contents
 
 * [Purpose](#purpose)
-* [LANs And Hosts](#lans-and-hosts)
+* [LANs, SOPS Zones, Hosts](#lans-sops-zones-hosts)
 * [Quick Start](#quick-start)
     * [Manage Secrets With SOPS](#manage-secrets-with-sops)
 * [Deploy NixOS To A Host](#deploy-nixos-to-a-host)
@@ -32,33 +32,16 @@ NixOS configuration to set up various hosts.
 * Hosts may be on separate LANs.
 * Hosts are all configured with ZFS-on-root (single-disk, or mirror).
 
-## LANs And Hosts
+## LANs, SOPS Zones, Hosts
 
-### [GLAN](./docs/glan.md)
-
-#### Server Rack
-
-* [`rtg1`](./docs/rtg.md): high-reliability router.
-* [`rtg2`](./docs/rtg.md): high-reliability router.
-* [`nas`](./docs/nas.md): main NAS.
-* [`tm2`](./docs/tm2.md): test user machine.
-* [`vs1`](./docs/vs1.md): services and hypervisor server.
-
-#### Standalone
-
-* [`tm1`](./docs/tm1.md): test user machine (inop).
-
-#### VLAN Switches
-
-* [`swsv`](./docs/swsv.md): main server rack.
-* [`swut`](./docs/swut.md): utility room.
-* [`swwk`](./docs/swwk.md): work area.
-* [`swlv`](./docs/swlv.md): living room.
-* [`swbd`](./docs/swbd.md): bedroom.
-
-### [FLAN](./docs/flan.md)
-
-* [`rtf`](./docs/rtf.md): router.
+* [`GLAN`](./docs/glan.md)
+    * `ecpg`: router hosts, start up unattended (TODO: future).
+    * `vbc`: user-facing, encrypted hosts.
+    * `lsa`: server, encrypted hosts.
+    * `farp`: user-facing, encrypted, roaming hosts on `GLAN` and public WiFi.
+* [`FLAN`](./docs/flan.md)
+    * `ecpf`: router hosts, start up unattended (TODO: future).
+    * `cop`: user-facing, encrypted hosts.
 
 ## Manage Secrets With SOPS
 
