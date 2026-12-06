@@ -37,12 +37,6 @@ in {
     };
 
     custom.infrastructure.lanNetworks.staticIpReservations = {
-      nasBmcNic = {
-        subnet = trustedSubnet;
-        lastIpOctetAssignment = 50;
-        mac = "90:5A:08:76:DD:B6";
-        blockWanAccess = true;
-      };
       frontRoomPrinter = {
         subnet = trustedSubnet;
         lastIpOctetAssignment = 51;

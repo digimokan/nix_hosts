@@ -135,6 +135,22 @@ TODO
 
 * `Cooling` -> `Fan Mode`: "Full Speed"
 
+### BMC Settings
+
+1. On first boot, BMC is in "Failover" mode: BMC Web UI obtains a dedicated
+IP address via DHCP, though (shared) `ETH3`.
+
+2. Use ABMX-provided credentials for initial BMC login.
+
+#### Configuration
+
+##### Network
+
+* `General` -> `LAN Interface`: "Dedicated"
+
+__Note__: once "Dedicated" is enabled, you must connect to BMC by connecting an
+ethernet cable from `ETH1` to the switch.
+
 ## Configuration
 
 * See [`vs1/zdata-zpool.nix`](../../hosts/vs1/zdata-zpool.nix) for the storage

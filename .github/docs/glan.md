@@ -58,7 +58,7 @@
       PiKVM, `tm2`.
 2. [PDU B: Pyle PDBC70 9-Port Power Strip](https://www.amazon.com/Pyle-Expander-Switches-individual-illuminated/dp/B0HNRTF69X)
     * LTE Modem, `rtg2`, POE Switch, `nas`, Game Console, Game Console, `vs1`.
-1. Empty.
+1. Empty (_must be empty_ to fit power cords underneath).
 
 ## Rack Support Equipment
 
