@@ -16,6 +16,20 @@ let
 
   cfg = config.custom.infrastructure.lanNetworks;
 
+  octetRangeModule = lib.types.submodule {
+    options = {
+      start = lib.mkOption {
+        type = lib.types.ints.between 1 254;
+        description = "Inclusive starting final IPv4 octet for this range.";
+      };
+
+      end = lib.mkOption {
+        type = lib.types.ints.between 1 254;
+        description = "Inclusive ending final IPv4 octet for this range.";
+      };
+    };
+  };
+
   subnetModule = lib.types.submodule ({ config, ... }: {
     options = {
       subnetId = lib.mkOption {
@@ -52,16 +66,38 @@ let
         '';
       };
 
-      dhcpPoolStartOctet = lib.mkOption {
+      gatewayOctet = lib.mkOption {
         type = lib.types.ints.between 1 254;
-        default = 100;
-        description = "Starting final octet for the dynamic DHCP pool.";
+        description = ''
+          Final IPv4 octet assigned to the router gateway in this /24
+          (e.g., 1). Must be declared explicitly per subnet.
+        '';
       };
 
-      dhcpPoolEndOctet = lib.mkOption {
-        type = lib.types.ints.between 1 254;
-        default = 200;
-        description = "Ending final octet for the dynamic DHCP pool.";
+      selfAssignedRange = lib.mkOption {
+        type = octetRangeModule;
+        description = ''
+          Inclusive final-octet range reserved for devices that configure
+          their own static IP (assignmentType = "self-assigned"). Must be
+          declared explicitly per subnet.
+        '';
+      };
+
+      dhcpStaticRange = lib.mkOption {
+        type = octetRangeModule;
+        description = ''
+          Inclusive final-octet range reserved for DHCP static MAC
+          reservations (assignmentType = "dhcp"). Must be declared explicitly
+          per subnet.
+        '';
+      };
+
+      dhcpDynamicRange = lib.mkOption {
+        type = octetRangeModule;
+        description = ''
+          Inclusive final-octet range served as the dynamic DHCP pool
+          for unreserved clients. Must be declared explicitly per subnet.
+        '';
       };
 
       dnsIpAddrsToServe = lib.mkOption {
@@ -70,15 +106,6 @@ let
         description = ''
           DNS server IPs pushed to DHCP clients. Defaults to this subnet's
           gateway IP (e.g., [ "192.168.10.1" ]).
-        '';
-      };
-
-      computedGatewayHostOctet = lib.mkOption {
-        type = lib.types.ints.between 1 254;
-        readOnly = true;
-        description = ''
-          Computed final IPv4 octet for the router gateway in this /24.
-          e.g., 1
         '';
       };
 
@@ -120,24 +147,23 @@ let
     };
 
     config = {
-      computedGatewayHostOctet = 1;
       computedInterfaceName =
         if config.vlanId != null then
           "vlan${toString config.vlanId}"
         else
           config.physicalInterface;
       computedGatewayIpAddr =
-        "${config.subnetPrefix}.${toString config.computedGatewayHostOctet}";
+        "${config.subnetPrefix}.${toString config.gatewayOctet}";
       computedSubnetCidr = "${config.subnetPrefix}.0/24";
       computedDhcpPoolRange = (
-        "${config.subnetPrefix}.${toString config.dhcpPoolStartOctet}"
+        "${config.subnetPrefix}.${toString config.dhcpDynamicRange.start}"
         + " - "
-        + "${config.subnetPrefix}.${toString config.dhcpPoolEndOctet}"
+        + "${config.subnetPrefix}.${toString config.dhcpDynamicRange.end}"
       );
     };
   });
 
-  staticReservationModule = lib.types.submodule {
+  staticAssignmentModule = lib.types.submodule {
     options = {
       subnet = lib.mkOption {
         type = lib.types.str;
@@ -145,6 +171,17 @@ let
           Key name of a subnet declared in
           custom.infrastructure.lanNetworks.subnets.
           e.g., "trusted", "guest", or "lan"
+        '';
+      };
+
+      assignmentType = lib.mkOption {
+        type = lib.types.enum [ "dhcp" "self-assigned" ];
+        description = ''
+          How this device receives its static IP:
+          - "dhcp": served via MAC reservation (requires mac, must fall
+            in the subnet's dhcpStaticRange).
+          - "self-assigned": configured directly on the device (mac must be
+            null, must fall in the subnet's selfAssignedRange).
         '';
       };
 
@@ -157,10 +194,12 @@ let
       };
 
       mac = lib.mkOption {
-        type = lib.types.str;
+        type = lib.types.nullOr lib.types.str;
+        default = null;
         description = ''
-          Hardware MAC address (prefer UPPER CASE).
-          e.g., "AA:BB:CC:DD:EE:01"
+          Hardware MAC address.
+          Required when assignmentType is "dhcp"; must be null when "self-assigned".
+          e.g., "AA:BB:CC:DD:EE:01" (prefer upper case)
         '';
       };
 
@@ -183,10 +222,13 @@ in {
       description = "Manifest of /24 LAN/VLAN subnets managed by this router.";
     };
 
-    staticIpReservations = lib.mkOption {
-      type = lib.types.attrsOf staticReservationModule;
+    staticIpAssignments = lib.mkOption {
+      type = lib.types.attrsOf staticAssignmentModule;
       default = {};
-      description = "Manifest of static DHCP IP reservations and WAN egress rules.";
+      description = ''
+        Manifest of static IPv4 assignments (both DHCP reservations and
+        self-assigned static hosts) and their WAN egress rules.
+      '';
     };
 
     computedVlanConfigs = lib.mkOption {
@@ -239,6 +281,7 @@ in {
       readOnly = true;
       description = ''
         Computed list of DHCPv4 subnet definitions for each declared subnet.
+        Includes only staticIpAssignments where assignmentType = "dhcp".
         e.g., [ {
           id = 10;
           subnet = "192.168.10.0/24";
@@ -256,7 +299,8 @@ in {
       type = lib.types.listOf lib.types.str;
       readOnly = true;
       description = ''
-        Computed list of static IPs where blockWanAccess = true.
+        Computed list of static IPs (both "dhcp" and "self-assigned") where
+        blockWanAccess = true.
         e.g., [ "192.168.10.50" "192.168.20.50" ]
       '';
     };
@@ -271,26 +315,172 @@ in {
     );
     allSubnetCidrs = builtins.map (sub: sub.computedSubnetCidr) subnetList;
 
-    resolveReservationIp = resCfg:
+    resolveAssignmentIp = assignCfg:
       let
-        targetSubnet = cfg.subnets.${resCfg.subnet} or null;
+        targetSubnet = cfg.subnets.${assignCfg.subnet} or null;
         prefix =
           if targetSubnet != null then
             targetSubnet.subnetPrefix
           else
             "0.0.0";
-      in "${prefix}.${toString resCfg.lastIpOctetAssignment}";
+      in "${prefix}.${toString assignCfg.lastIpOctetAssignment}";
 
-    reservationEntries = lib.mapAttrsToList (deviceName: resCfg: {
+    assignmentEntries = lib.mapAttrsToList (deviceName: assignCfg: {
       inherit deviceName;
-      inherit (resCfg) subnet lastIpOctetAssignment mac blockWanAccess;
-      ipAddr = resolveReservationIp resCfg;
-    }) cfg.staticIpReservations;
+      inherit (assignCfg)
+        subnet assignmentType lastIpOctetAssignment mac blockWanAccess;
+      ipAddr = resolveAssignmentIp assignCfg;
+    }) cfg.staticIpAssignments;
 
-    allReservationMacs = builtins.map
+    allAssignedMacs = builtins.map
       (entry: lib.strings.toLower entry.mac)
-      reservationEntries;
-    allReservationIps = builtins.map (entry: entry.ipAddr) reservationEntries;
+      (builtins.filter (entry: entry.mac != null) assignmentEntries);
+    allAssignedIps = builtins.map (entry: entry.ipAddr) assignmentEntries;
+
+    inRange = octet: range: octet >= range.start && octet <= range.end;
+
+    mkSubnetAssertions = subnetName: sub:
+      let
+        octetRegex = "(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])";
+        prefixRegex = "^${octetRegex}\\.${octetRegex}\\.${octetRegex}$";
+        isValidRange = range: range.start <= range.end;
+        rangesOverlap = rangeA: rangeB:
+          rangeA.start <= rangeB.end && rangeB.start <= rangeA.end;
+        namedRanges = [
+          { name = "selfAssignedRange"; range = sub.selfAssignedRange; }
+          { name = "dhcpStaticRange"; range = sub.dhcpStaticRange; }
+          { name = "dhcpDynamicRange"; range = sub.dhcpDynamicRange; }
+        ];
+        rangePairs = [
+          {
+            nameA = "selfAssignedRange";
+            rangeA = sub.selfAssignedRange;
+            nameB = "dhcpStaticRange";
+            rangeB = sub.dhcpStaticRange;
+          }
+          {
+            nameA = "selfAssignedRange";
+            rangeA = sub.selfAssignedRange;
+            nameB = "dhcpDynamicRange";
+            rangeB = sub.dhcpDynamicRange;
+          }
+          {
+            nameA = "dhcpStaticRange";
+            rangeA = sub.dhcpStaticRange;
+            nameB = "dhcpDynamicRange";
+            rangeB = sub.dhcpDynamicRange;
+          }
+        ];
+      in [
+        {
+          assertion = sub.subnetId != null;
+          message = (
+            "Subnet '${subnetName}' in lanNetworks requires an explicit "
+            + "subnetId (auto-derivation only applies when vlanId is set)."
+          );
+        }
+        {
+          assertion = builtins.match prefixRegex sub.subnetPrefix != null;
+          message = (
+            "Subnet '${subnetName}' has invalid subnetPrefix "
+            + "'${sub.subnetPrefix}'. "
+            + "Expected 'A.B.C' with each octet in 0-255."
+          );
+        }
+      ]
+      ++ builtins.map (r: {
+        assertion = isValidRange r.range;
+        message = (
+          "Subnet '${subnetName}' ${r.name} start (${toString r.range.start}) "
+          + "must be <= end (${toString r.range.end})."
+        );
+      }) namedRanges
+      ++ builtins.map (r: {
+        assertion = !(inRange sub.gatewayOctet r.range);
+        message = (
+          "Subnet '${subnetName}' gatewayOctet (${toString sub.gatewayOctet}) "
+          + "falls inside ${r.name} "
+          + "(${toString r.range.start}-${toString r.range.end})."
+        );
+      }) namedRanges
+      ++ builtins.map (pair: {
+        assertion = !(rangesOverlap pair.rangeA pair.rangeB);
+        message = (
+          "Subnet '${subnetName}' ${pair.nameA} "
+          + "(${toString pair.rangeA.start}-${toString pair.rangeA.end}) "
+          + "overlaps with ${pair.nameB} "
+          + "(${toString pair.rangeB.start}-${toString pair.rangeB.end})."
+        );
+      }) rangePairs;
+
+    mkAssignmentAssertions = deviceName: assignCfg:
+      let
+        sub = cfg.subnets.${assignCfg.subnet} or null;
+        macRegex = "^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$";
+      in [
+        {
+          assertion = builtins.hasAttr assignCfg.subnet cfg.subnets;
+          message = (
+            "Static IP assignment '${deviceName}' references unknown subnet "
+            + "'${assignCfg.subnet}'."
+          );
+        }
+        {
+          assertion =
+            (assignCfg.assignmentType == "dhcp") -> (assignCfg.mac != null);
+          message = (
+            "Static IP assignment '${deviceName}' has assignmentType "
+            + "\"dhcp\" and requires a non-null mac address."
+          );
+        }
+        {
+          assertion =
+            (assignCfg.assignmentType == "dhcp" && assignCfg.mac != null)
+            -> (builtins.match macRegex assignCfg.mac != null);
+          message = (
+            "Static IP assignment '${deviceName}' MAC "
+            + "'${toString assignCfg.mac}' is invalid. "
+            + "Must be XX:XX:XX:XX:XX:XX."
+          );
+        }
+        {
+          assertion =
+            (assignCfg.assignmentType == "self-assigned")
+            -> (assignCfg.mac == null);
+          message = (
+            "Static IP assignment '${deviceName}' has assignmentType "
+            + "\"self-assigned\" and must not specify a mac address."
+          );
+        }
+        {
+          assertion =
+            (assignCfg.assignmentType == "dhcp" && sub != null)
+            -> (inRange assignCfg.lastIpOctetAssignment sub.dhcpStaticRange);
+          message = (
+            "Static IP assignment '${deviceName}' (dhcp) "
+            + "lastIpOctetAssignment "
+            + "(${toString assignCfg.lastIpOctetAssignment}) must fall "
+            + "within dhcpStaticRange "
+            + "(${toString sub.dhcpStaticRange.start}-"
+            + "${toString sub.dhcpStaticRange.end}) of subnet "
+            + "'${assignCfg.subnet}'."
+          );
+        }
+        {
+          assertion =
+            (assignCfg.assignmentType == "self-assigned" && sub != null)
+            -> (inRange assignCfg.lastIpOctetAssignment sub.selfAssignedRange);
+          message = (
+            "Static IP assignment '${deviceName}' (self-assigned) "
+            + "lastIpOctetAssignment "
+            + "(${toString assignCfg.lastIpOctetAssignment}) must fall "
+            + "within selfAssignedRange "
+            + "(${toString sub.selfAssignedRange.start}-"
+            + "${toString sub.selfAssignedRange.end}) of subnet "
+            + "'${assignCfg.subnet}'."
+          );
+        }
+      ];
   in {
     custom.infrastructure.lanNetworks = {
       computedVlanConfigs = builtins.listToAttrs (
@@ -323,14 +513,17 @@ in {
         dnsIpAddrsToServe = sub.dnsIpAddrsToServe;
         staticIpAddrReservations = builtins.listToAttrs (
           builtins.map (entry: lib.nameValuePair entry.mac entry.ipAddr) (
-            builtins.filter (entry: entry.subnet == subnetName)
-              reservationEntries
+            builtins.filter (entry:
+              entry.subnet == subnetName
+              && entry.assignmentType == "dhcp"
+              && entry.mac != null
+            ) assignmentEntries
           )
         );
       }) cfg.subnets;
 
       computedWanBlockedIps = builtins.map (entry: entry.ipAddr) (
-        builtins.filter (entry: entry.blockWanAccess) reservationEntries
+        builtins.filter (entry: entry.blockWanAccess) assignmentEntries
       );
     };
 
@@ -362,84 +555,26 @@ in {
         );
       }
       {
-        assertion = builtins.length (lib.unique allReservationMacs) ==
-          builtins.length allReservationMacs;
+        assertion = builtins.length (lib.unique allAssignedMacs) ==
+          builtins.length allAssignedMacs;
         message = (
           "Duplicate MAC address found in "
-          + "custom.infrastructure.lanNetworks.staticIpReservations."
+          + "custom.infrastructure.lanNetworks.staticIpAssignments."
         );
       }
       {
-        assertion = builtins.length (lib.unique allReservationIps) ==
-          builtins.length allReservationIps;
+        assertion = builtins.length (lib.unique allAssignedIps) ==
+          builtins.length allAssignedIps;
         message = (
           "Duplicate static IPv4 address found in "
-          + "custom.infrastructure.lanNetworks.staticIpReservations."
+          + "custom.infrastructure.lanNetworks.staticIpAssignments."
         );
       }
     ]
-    ++ lib.mapAttrsToList (subnetName: sub: {
-      assertion = sub.subnetId != null;
-      message = (
-        "Subnet '${subnetName}' in lanNetworks requires an explicit "
-        + "subnetId (auto-derivation only applies when vlanId is set)."
-      );
-    }) cfg.subnets
-    ++ lib.mapAttrsToList (subnetName: sub:
-      let
-        octetRegex = "(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])";
-        prefixRegex = "^${octetRegex}\\.${octetRegex}\\.${octetRegex}$";
-      in {
-        assertion = builtins.match prefixRegex sub.subnetPrefix != null;
-        message = (
-          "Subnet '${subnetName}' has invalid subnetPrefix "
-          + "'${sub.subnetPrefix}'. "
-          + "Expected 'A.B.C' with each octet in 0-255."
-        );
-      }
-    ) cfg.subnets
-    ++ lib.mapAttrsToList (subnetName: sub: {
-      assertion = sub.dhcpPoolStartOctet <= sub.dhcpPoolEndOctet;
-      message = (
-        "Subnet '${subnetName}' dhcpPoolStartOctet must be <= "
-        + "dhcpPoolEndOctet."
-      );
-    }) cfg.subnets
-    ++ lib.mapAttrsToList (subnetName: sub: {
-      assertion =
-        sub.computedGatewayHostOctet < sub.dhcpPoolStartOctet
-        || sub.computedGatewayHostOctet > sub.dhcpPoolEndOctet;
-      message = (
-        "Subnet '${subnetName}' computedGatewayHostOctet "
-        + "(${toString sub.computedGatewayHostOctet}) falls inside the "
-        + "DHCP pool."
-      );
-    }) cfg.subnets
-    ++ lib.mapAttrsToList (deviceName: resCfg: {
-      assertion = builtins.hasAttr resCfg.subnet cfg.subnets;
-      message = (
-        "Static IP reservation '${deviceName}' references unknown subnet "
-        + "'${resCfg.subnet}'."
-      );
-    }) cfg.staticIpReservations
-    ++ lib.mapAttrsToList (deviceName: resCfg:
-      let
-        sub = cfg.subnets.${resCfg.subnet} or null;
-      in {
-        assertion = (sub != null) -> (
-          resCfg.lastIpOctetAssignment != sub.computedGatewayHostOctet
-          && (
-            resCfg.lastIpOctetAssignment < sub.dhcpPoolStartOctet
-            || resCfg.lastIpOctetAssignment > sub.dhcpPoolEndOctet
-          )
-        );
-        message = (
-          "Static IP reservation '${deviceName}' lastIpOctetAssignment "
-          + "(${toString resCfg.lastIpOctetAssignment}) collides with the "
-          + "gateway or dynamic DHCP pool of subnet '${resCfg.subnet}'."
-        );
-      }
-    ) cfg.staticIpReservations;
+    ++ lib.concatLists (lib.mapAttrsToList mkSubnetAssertions cfg.subnets)
+    ++ lib.concatLists (
+      lib.mapAttrsToList mkAssignmentAssertions cfg.staticIpAssignments
+    );
   };
 
 }

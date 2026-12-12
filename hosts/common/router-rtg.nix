@@ -29,37 +29,57 @@ in {
       "${trustedSubnet}" = {
         vlanId = 10;
         subnetPrefix = "192.168.10";
+        gatewayOctet = 1;
+        selfAssignedRange = { start = 10; end = 49; };
+        dhcpStaticRange = { start = 50; end = 99; };
+        dhcpDynamicRange = { start = 100; end = 159; };
       };
       "${guestSubnet}" = {
         vlanId = 20;
         subnetPrefix = "192.168.20";
+        gatewayOctet = 1;
+        selfAssignedRange = { start = 10; end = 49; };
+        dhcpStaticRange = { start = 50; end = 99; };
+        dhcpDynamicRange = { start = 100; end = 159; };
       };
     };
 
-    custom.infrastructure.lanNetworks.staticIpReservations = {
+    custom.infrastructure.lanNetworks.staticIpAssignments = {
+      # Wireless access point.
+      gwap = {
+        subnet = trustedSubnet;
+        assignmentType = "self-assigned";
+        lastIpOctetAssignment = 10;
+        blockWanAccess = true;
+      };
+      # Front room switch.
+      swfr = {
+        subnet = trustedSubnet;
+        assignmentType = "self-assigned";
+        lastIpOctetAssignment = 11;
+        blockWanAccess = true;
+      };
+      # Living room switch.
+      swlv = {
+        subnet = trustedSubnet;
+        assignmentType = "self-assigned";
+        lastIpOctetAssignment = 12;
+        blockWanAccess = true;
+      };
+      # Bedroom switch.
+      swbd = {
+        subnet = trustedSubnet;
+        assignmentType = "self-assigned";
+        lastIpOctetAssignment = 13;
+        blockWanAccess = true;
+      };
+      # Front room printer-scanner.
       frontRoomPrinter = {
         subnet = trustedSubnet;
+        assignmentType = "dhcp";
         lastIpOctetAssignment = 51;
         mac = "94:DD:F8:48:09:B0";
         blockWanAccess = true;
-      };
-      hallwayWap = {
-        subnet = trustedSubnet;
-        lastIpOctetAssignment = 52;
-        mac = "B0:4E:26:D1:00:4A";
-        blockWanAccess = true;
-      };
-      utilityRoomSwitch = {
-        subnet = trustedSubnet;
-        lastIpOctetAssignment = 53;
-        mac = "D8:0D:17:41:AA:37";
-        blockWanAccess = true;
-      };
-      livingRoomRoku = {
-        subnet = guestSubnet;
-        lastIpOctetAssignment = 50;
-        mac = "84:EA:ED:A0:DC:DB";
-        blockWanAccess = false;
       };
     };
 

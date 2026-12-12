@@ -26,6 +26,10 @@ in {
       "${lanSubnet}" = {
         subnetId = 1;
         subnetPrefix = "192.168.1";
+        gatewayOctet = 1;
+        selfAssignedRange = { start = 10; end = 49; };
+        dhcpStaticRange = { start = 50; end = 99; };
+        dhcpDynamicRange = { start = 100; end = 159; };
       };
     };
 

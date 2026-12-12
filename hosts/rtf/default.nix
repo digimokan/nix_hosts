@@ -44,9 +44,10 @@ in {
     custom.infrastructure.lanNetworks.subnets.lan.physicalInterface =
       lanInterfaceName;
 
-    custom.infrastructure.lanNetworks.staticIpReservations = {
+    custom.infrastructure.lanNetworks.staticIpAssignments = {
       mbdrPrinter = {
         subnet = "lan";
+        assignmentType = "dhcp";
         lastIpOctetAssignment = 50;
         # TODO:
         mac = "AA:BB:CC:DD:EE:01";
