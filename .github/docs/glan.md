@@ -66,6 +66,8 @@
 * [Wheeled Appliance Base](https://www.amazon.com/dp/B0C64T6NLT)
 * [Vinyl Soundproofing](https://www.amazon.com/dp/B088VGWT2B) for side vents,
   aft vents, top-front and top-bottom vents.
+* [Weatherseal Soundproofing](https://www.amazon.com/dp/B09SVXPLC3) for sealing
+  front door.
 * [Top Brush Cable Through-Plate](https://www.amazon.com/dp/B00AO1W2J2) to wall
   outlet power, `swfr`, `swut`.
 * [24-Port Trendnet Keystone Patch Panel](https://www.amazon.com/dp/B07M5QBPN8)
